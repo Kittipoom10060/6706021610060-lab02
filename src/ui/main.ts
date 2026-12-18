@@ -3,6 +3,9 @@
 // ลำดับทุกครั้ง: event → กฎ → saveItems → render
 import type { Equipment } from "../types";
 import { loadItems } from "../data/store";
+import { borrowItem, listAvailable, removeItem, returnItem } from "../domain/borrowRules";
+import {saveItems} from "../data/store";
+import { addItem } from "../domain/borrowRules";
 // CP5–CP6: import ฟังก์ชันที่ต้องใช้เพิ่ม เช่น
 // import { listAvailable, borrowItem } from "../domain/borrowRules";
 // import { saveItems } from "../data/store";
@@ -16,9 +19,16 @@ const USER_ID = "ก้อง";
 const list = document.querySelector("#equipment-list");
 const summary = document.querySelector("#summary");
 const message = document.querySelector("#message");
+
+const form = document.querySelector("#add-form");
+const input = document.querySelector("#new-name");
+
 if (!(list instanceof HTMLUListElement)) throw new Error("ไม่พบ <ul id=\"equipment-list\">");
 if (!(summary instanceof HTMLParagraphElement)) throw new Error("ไม่พบ <p id=\"summary\">");
 if (!(message instanceof HTMLParagraphElement)) throw new Error("ไม่พบ <p id=\"message\">");
+
+if (!(form instanceof HTMLFormElement)) throw new Error("ไม่พบ <form id=\"add-form\">");
+if (!(input instanceof HTMLInputElement)) throw new Error("ไม่พบ <input id=\"new-name\">");
 // CP6: หา #add-form (HTMLFormElement) และ #new-name (HTMLInputElement) แบบเดียวกัน
 
 // ---------- state ----------
@@ -39,34 +49,84 @@ const showMessage = (text: string, kind: "error" | "info" = "error"): void => {
 
 // ---------- CP5 render ----------
 const render = (current: readonly Equipment[]): void => {
-  summary.textContent = `มีอุปกรณ์ ${current.length} รายการ`;
+  summary.textContent = `มีอุปกรณ์ ${current.length} รายการ · ว่าง ${listAvailable(current).length}`;
 
-  // CP5: วาดรายการอุปกรณ์ใน list (ต่อยอดจาก Lab 1 CP5 ที่ใช้ for...of + createElement("li"))
-  // 1. list.replaceChildren() ล้างของเก่าก่อน
-  // 2. ทุกชิ้นสร้าง <li> ที่มี
-  //    - <span> ข้อความ "กล้อง · ว่าง" หรือ "โปรเจกเตอร์ · อาจารย์ยืม"
-  //    - ปุ่ม "ยืม" (dataset.action = "borrow") ถ้าว่าง หรือ "คืน" (dataset.action = "return") ถ้าถูกยืม
-  //    - ปุ่ม "ลบ" (dataset.action = "remove")
-  //    - ทุกปุ่มใส่ dataset.id = String(item.id)
-  // 3. ใช้ textContent เท่านั้น ห้ามใช้ innerHTML กับชื่ออุปกรณ์ (XSS)
-  // 4. summary บอกจำนวนที่ว่างด้วย เช่น "มีอุปกรณ์ 4 รายการ · ว่าง 2" (ใช้ listAvailable)
+  list.replaceChildren();
+
+  for (const item of current) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.textContent = `${item.name} · ${item.status === "available" ? "ว่าง" : `ยืมโดย ${item.borrowedBy}`}`;
+    li.append(span);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.id = String(item.id);
+    if (item.status === "available") {
+      button.textContent = "ยืม";
+      button.dataset.action = "borrow";
+    }else if (item.status === "borrowed") {
+      button.textContent = "คืน";
+      button.dataset.action = "return";
+    }
+    li.append(button);
+
+    const removebutton = document.createElement("button");
+    removebutton.type = "button";
+    removebutton.textContent = "ลบ";
+    removebutton.dataset.id = String(item.id);
+    removebutton.dataset.action = "remove";
+    li.append(removebutton);
+
+    list.append(li);
+  }
+  
 };
 
-// ---------- CP6 event ----------
-// ฟอร์มเพิ่ม:
-//   form.addEventListener("submit", (event) => { ... })
-//   event.preventDefault() ก่อน ไม่อย่างนั้นหน้ารีโหลดและ state หาย
-//   items = addItem(items, input.value) → saveItems(items) → render(items) → ล้างช่องกรอก
-//
-// ปุ่มในรายการ: ผูก click ที่ list ครั้งเดียว (event delegation)
-//   const button = event.target
-//   ถ้าไม่ใช่ HTMLButtonElement ให้ return
-//   const id = Number(button.dataset.id)
-//   เลือกฟังก์ชันตาม button.dataset.action: borrowItem / returnItem / removeItem
-//
-// ทุก event ห่อด้วย try/catch แล้วแสดงข้อความ error บนหน้าจอ
-//   catch (err) { showMessage(err instanceof Error ? err.message : "เกิดข้อผิดพลาด") }
-// ทำสำเร็จให้ showMessage("") เพื่อซ่อนข้อความเก่า
+form.addEventListener("submit", (event) => { 
+  event.preventDefault();
+  const inputname = input.value.trim();
+
+  try{
+    items = addItem(items, inputname);
+    saveItems(items);
+    render(items);
+    input.value = "";
+    showMessage("");  
+  }catch(err){
+    showMessage(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+  }
+});
+
+list.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+
+  const button = target.closest<HTMLButtonElement>("button");
+  if (!button) return;
+
+  const id = Number(button.dataset.id);
+  const action = button.dataset.action;
+  if (!Number.isFinite(id) || !action) return;
+
+  try {
+    if (action === "borrow") {
+      items = borrowItem(items, id, USER_ID);
+    } else if (action === "return") {
+      items = returnItem(items, id);
+    } else if (action === "remove") {
+      items = removeItem(items, id);
+    } else {
+      return;
+    }
+
+    saveItems(items);
+    render(items);
+    showMessage("");
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+  }
+});
 
 render(items);
 showMessage(`ยืมในชื่อ ${USER_ID}`, "info");

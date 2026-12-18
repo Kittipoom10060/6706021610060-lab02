@@ -92,7 +92,7 @@ export function returnItem(items: readonly Equipment[], id: number): Equipment[]
 export function addItem(items: readonly Equipment[], name: string): Equipment[] { 
   const itemName = name.trim();
   if(itemName === "") {
-    throw new Error("ชื่ออุปกรณ์ไม่สามารถเป็นช่องว่างได้");
+    throw new Error("กรุณาใส่ชื่ออุปกรณ์");
   }else if(items.length === 0) {
     return [{ id: 1, name: itemName, status: "available", borrowedBy: undefined }];
   }else{
